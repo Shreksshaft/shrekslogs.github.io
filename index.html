@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trading Journal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117;
+            color: #c9d1d9;
+        }
+        .card {
+            background-color: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+        }
+        .form-input {
+            background-color: #0d1117;
+            border: 1px solid #30363d;
+            border-radius: 6px;
+            color: #c9d1d9;
+            transition: all 0.2s ease-in-out;
+        }
+        .form-input:focus {
+            outline: none;
+            border-color: #58a6ff;
+            box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.2);
+        }
+        .btn {
+            border-radius: 6px;
+            font-weight: 600;
+            transition: all 0.2s ease-in-out;
+            cursor: pointer;
+        }
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .btn-primary {
+            background-color: #238636;
+            color: white;
+            border: 1px solid rgba(240, 246, 252, 0.1);
+        }
+        .btn-primary:hover:not(:disabled) {
+            background-color: #2ea043;
+        }
+        .btn-secondary {
+            background-color: #21262d;
+            color: #c9d1d9;
+            border: 1px solid #30363d;
+        }
+        .btn-secondary:hover:not(:disabled) {
+            background-color: #30363d;
+        }
+        .btn-danger {
+            background-color: #da3633;
+            color: white;
+            border: 1px solid rgba(240, 246, 252, 0.1);
+        }
+        .btn-danger:hover:not(:disabled) {
+            background-color: #f85149;
+        }
+        .profit { color: #3fb950; }
+        .loss { color: #f85149; }
+        #drop-zone.drag-over {
+            border-color: #58a6ff;
+            background-color: rgba(88, 166, 255, 0.1);
+        }
+        ::-webkit-calendar-picker-indicator {
+            filter: invert(0.8);
+        }
+        .trade-details {
+            transition: all 0.3s ease-in-out;
+        }
+        .tab-btn.active {
+            border-color: #58a6ff;
+            color: #ffffff;
+        }
+        #loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            color: white;
+            font-size: 1.2rem;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100">
+    <div id="loading-overlay">
+        <p>Loading Journal Data...</p>
+    </div>
+
+    <div class="container mx-auto p-4 sm:p-6 lg:p-8">
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-bold text-white tracking-tight">Pro Trading Journal</h1>
+            <p class="text-gray-400 mt-2">Analyze. Refine. Succeed.</p>
+             <p id="user-id-display" class="text-xs text-gray-500 mt-1"></p>
+        </header>
+
+        <main class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <div class="lg:col-span-1 space-y-8">
+                
+                <div class="card p-6">
+                    <h2 class="text-xl font-semibold mb-4 text-white">Import Trades</h2>
+                    <div id="drop-zone" class="mt-4 border-2 border-dashed border-gray-600 rounded-lg p-8 text-center cursor-pointer hover:border-blue-500 transition-colors">
+                        <p class="text-gray-400">Drag & drop .xlsx file</p>
+                        <p class="text-xs text-gray-500 mt-2">or click to select</p>
+                        <input type="file" id="file-input" class="hidden" accept=".xlsx, .xls, .csv">
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="lg:col-span-2 space-y-8">
+
+                <div class="card p-6">
+                     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4">
+                         <h2 class="text-xl font-semibold text-white mb-2 sm:mb-0">Performance Overview</h2>
+                         <div class="flex items-center space-x-2 flex-wrap">
+                             <label for="start-date-picker" class="text-sm">Filter Range:</label>
+                             <input type="date" id="start-date-picker" class="form-input w-auto py-1 px-2 text-sm">
+                             <span class="text-gray-400">to</span>
+                             <input type="date" id="end-date-picker" class="form-input w-auto py-1 px-2 text-sm">
+                             <button id="clear-filter-btn" class="btn btn-secondary py-1 px-3 text-sm hidden">Clear</button>
+                         </div>
+                     </div>
+
+                    <div id="balance-display" class="text-center py-4 border-t border-b border-gray-700 mb-4">
+                         <p class="text-gray-500">Calculating balance...</p>
+                    </div>
+
+                    <div id="overall-stats-section">
+                        <h3 class="text-lg font-semibold text-white">Overall Performance</h3>
+                        <div id="overall-stats-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-2">
+                             <p class="text-gray-500 col-span-full">Loading stats...</p>
+                        </div>
+                    </div>
+                    
+                    <div id="filtered-stats-section" class="hidden mt-6">
+                        <h3 id="filtered-stats-title" class="text-lg font-semibold text-white pt-4 border-t border-gray-700">Filtered Performance</h3>
+                        <div id="filtered-stats-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-2">
+                        </div>
+                    </div>
+
+                     <div class="flex flex-wrap justify-end items-center gap-x-4 gap-y-2 mt-4 pt-4 border-t border-gray-700">
+                         <div class="flex items-center space-x-2">
+                             <label for="fees-per-trade" class="text-sm font-medium text-gray-300">Fees per Trade ($):</label>
+                             <input type="number" id="fees-per-trade" step="0.01" name="fees-per-trade" class="form-input w-24 py-1 px-2 text-sm" placeholder="e.g., 0.50">
+                              <label for="fees-per-share" class="text-sm font-medium text-gray-300">and per Share (¢):</label>
+                             <input type="number" id="fees-per-share" step="0.001" name="fees-per-share" class="form-input w-24 py-1 px-2 text-sm" placeholder="e.g., 0.01">
+                         </div>
+                         <div class="flex items-center space-x-2">
+                             <label for="initial-balance" class="text-sm font-medium text-gray-300">Initial Balance:</label>
+                             <input type="number" id="initial-balance" step="0.01" name="initial-balance" class="form-input w-32 py-1 px-2 text-sm" placeholder="e.g., 1000.00">
+                             <button id="set-balance-btn" class="btn btn-primary py-1 px-3 text-sm">Set</button>
+                         </div>
+                     </div>
+                </div>
+                
+                <div class="card p-6">
+                    <div class="flex justify-between items-center border-b border-gray-700 mb-4">
+                        <div class="flex">
+                            <button id="equity-tab" class="tab-btn py-2 px-4 text-sm font-semibold border-b-2 active">Equity Curve</button>
+                            <button id="hourly-pl-tab" class="tab-btn py-2 px-4 text-sm font-semibold border-b-2 border-transparent text-gray-400 hover:text-white">P/L by Time Block</button>
+                            <button id="monthly-tab" class="tab-btn py-2 px-4 text-sm font-semibold border-b-2 border-transparent text-gray-400 hover:text-white">Monthly P&L</button>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <label for="ma-period" class="text-sm font-medium text-gray-300">MA Period:</label>
+                            <input type="number" id="ma-period" name="ma-period" class="form-input w-20 py-1 px-2 text-sm" value="10">
+                        </div>
+                    </div>
+                    <div id="chart-container">
+                        <div id="equity-chart-wrapper">
+                            <canvas id="equityCurveChart"></canvas>
+                        </div>
+                        <div id="hourly-pl-chart-wrapper" class="hidden">
+                            <canvas id="hourlyPLChart"></canvas>
+                        </div>
+                        <div id="monthly-chart-wrapper" class="hidden">
+                            <canvas id="monthlyPLChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card p-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-center mb-4">
+                        <h2 class="text-xl font-semibold text-white mb-2 sm:mb-0">Trade History</h2>
+                        <div class="flex space-x-2">
+                              <button id="export-csv" class="btn btn-secondary text-sm py-1.5 px-3">Export CSV</button>
+                              <button id="clear-all" class="btn btn-danger text-sm py-1.5 px-3">Clear All</button>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left">
+                            <thead class="text-xs text-gray-400 uppercase bg-gray-900">
+                                <tr>
+                                    <th class="p-3">Ticker</th>
+                                    <th class="p-3">Date</th>
+                                    <th class="p-3">Type</th>
+                                    <th class="p-3 text-right">Size</th>
+                                    <th class="p-3 text-right">Entry</th>
+                                    <th class="p-3 text-right">Exit</th>
+                                    <th class="p-3 text-right">P/L ($)</th>
+                                    <th class="p-3 text-center">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="trade-list" class="divide-y divide-gray-700">
+                            </tbody>
+                        </table>
+                        <p id="no-trades-message" class="text-center text-gray-500 py-10">No trades logged yet.</p>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, getDocs, writeBatch, Timestamp, enableIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- 🔐 SECURITY WARNING 🔐 ---
+        // Your Firebase config contains sensitive keys.
+        // It's highly recommended to use environment variables instead of hardcoding them here.
+        // For development, this is okay, but for a public website, you should protect these.
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY", // Replace with your actual key
+            authDomain: "YOUR_AUTH_DOMAIN",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_STORAGE_BUCKET",
+            messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+            appId: "YOUR_APP_ID",
+            measurementId: "YOUR_MEASUREMENT_ID" // Optional
+        };
+
+        let app;
+        let db;
+        let auth;
+        let userId = null;
+        let settingsRef = null;
+        let transactionsRef = null;
+        let dbReady = false;
+
+        try {
+            if (!firebaseConfig.projectId || firebaseConfig.apiKey === "YOUR_API_KEY") {
+                throw new Error("Firebase configuration is missing or incomplete. Please add your credentials.");
+            }
+            app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+            
+            enableIndexedDbPersistence(db)
+            .catch((err) => {
+                if (err.code == 'failed-precondition') {
+                    console.warn("Firestore Persistence: Multiple tabs open, persistence can only be enabled in one tab at a time.");
+                } else if (err.code == 'unimplemented') {
+                    console.warn("Firestore Persistence: The current browser does not support all of the features required to enable persistence.");
+                }
+            });
+        } catch (e) {
+            console.error("Firebase initialization failed:", e);
+            document.getElementById('loading-overlay').textContent = `Error: ${e.message}`;
+            db = null; // Ensure db is null on failure
+        }
+        
+        // --- DOM Elements ---
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const tradeList = document.getElementById('trade-list');
+        const exportBtn = document.getElementById('export-csv');
+        const clearAllBtn = document.getElementById('clear-all');
+        const noTradesMessage = document.getElementById('no-trades-message');
+        const balanceDisplay = document.getElementById('balance-display');
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const initialBalanceInput = document.getElementById('initial-balance');
+        const setBalanceBtn = document.getElementById('set-balance-btn');
+        const feesPerTradeInput = document.getElementById('fees-per-trade');
+        const feesPerShareInput = document.getElementById('fees-per-share');
+        const startDatePicker = document.getElementById('start-date-picker');
+        const endDatePicker = document.getElementById('end-date-picker');
+        const clearFilterBtn = document.getElementById('clear-filter-btn');
+        const overallStatsGrid = document.getElementById('overall-stats-grid');
+        const filteredStatsSection = document.getElementById('filtered-stats-section');
+        const filteredStatsTitle = document.getElementById('filtered-stats-title');
+        const filteredStatsGrid = document.getElementById('filtered-stats-grid');
+        const maPeriodInput = document.getElementById('ma-period');
+        const userIdDisplay = document.getElementById('user-id-display');
+        
+        const equityCurveCanvas = document.getElementById('equityCurveChart');
+        const hourlyPLCanvas = document.getElementById('hourlyPLChart');
+        const monthlyPLCanvas = document.getElementById('monthlyPLChart');
+        const equityChartWrapper = document.getElementById('equity-chart-wrapper');
+        const hourlyPLChartWrapper = document.getElementById('hourly-pl-chart-wrapper');
+        const monthlyChartWrapper = document.getElementById('monthly-chart-wrapper');
+        let equityChart, hourlyPLChart, monthlyPLChart;
+        const equityTab = document.getElementById('equity-tab');
+        const hourlyPLTab = document.getElementById('hourly-pl-tab');
+        const monthlyTab = document.getElementById('monthly-tab');
+
+        // --- State Variables ---
+        let allTransactions = [];
+        let trades = [];
+        let initialAccountBalance = 1000;
+        let feesPerTrade = 0.0;
+        let feesPerShare = 0.0;
+        let movingAveragePeriod = 10;
+
+        // --- Utility Functions ---
+        const showLoading = (message = "Processing...") => {
+            loadingOverlay.textContent = message;
+            loadingOverlay.style.display = 'flex';
+        }
+        const hideLoading = () => {
+            loadingOverlay.style.display = 'none';
+        }
+        
+        const formatLocalDate = (date) => {
+            if (!(date instanceof Date) || isNaN(date)) return '';
+            const year = date.getFullYear();
+            const month = (date.getMonth() + 1).toString().padStart(2, '0');
+            const day = date.getDate().toString().padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        };
+
+        // --- Core Logic Functions ---
+        const calculatePL = (trade) => {
+            const entry = parseFloat(trade.entry);
+            const exit = parseFloat(trade.exit);
+            const size = parseFloat(trade.size);
+            const grossPL = trade.type === 'buy' ? (exit - entry) * size : (entry - exit) * size;
+            const perShareFeeTotal = size * (feesPerShare / 100);
+            return grossPL - feesPerTrade - perShareFeeTotal;
+        };
+
+        const createStatCard = (label, value, valueClass = '') => `
+            <div class="card p-4 text-center">
+                <p class="text-sm text-gray-400">${label}</p>
+                <p class="text-xl font-bold ${valueClass}">${value}</p>
+            </div>`;
+
+        const formatDuration = (ms) => {
+            if (ms <= 0 || isNaN(ms)) return 'N/A';
+            const seconds = Math.floor((ms / 1000) % 60);
+            const minutes = Math.floor((ms / (1000 * 60)) % 60);
+            const hours = Math.floor((ms / (1000 * 60 * 60)) % 24);
+            const days = Math.floor(ms / (1000 * 60 * 60 * 24));
+            let result = '';
+            if (days > 0) result += `${days}d `;
+            if (hours > 0) result += `${hours}h `;
+            if (minutes > 0) result += `${minutes}m `;
+            if (seconds > 0) result += `${seconds}s`;
+            return result.trim() || '0s';
+        };
+        
+        const calculateMovingAverage = (data, period) => {
+            if (period <= 1 || data.length < period) return [];
+            const maData = [];
+            for (let i = period - 1; i < data.length; i++) {
+                const slice = data.slice(i - period + 1, i + 1);
+                const sum = slice.reduce((a, b) => a + b.y, 0);
+                maData.push({ x: data[i].x, y: sum / period });
+            }
+            return maData;
+        };
+        
+        const calculateSimpleMovingAverage = (data, period) => {
+            if (period <= 1 || data.length < period) return [];
+            const maData = [];
+            for (let i = period - 1; i < data.length; i++) {
+                const slice = data.slice(i - period + 1, i + 1);
+                const sum = slice.reduce((a, b) => a + b, 0);
+                maData.push(sum / period);
+            }
+            for (let i = 0; i < period - 1; i++) {
+                maData.unshift(null);
+            }
+            return maData;
+        };
+
+        const generateStatsHTML = (dataSource) => {
+            if (!dbReady || !userId) return '<p class="text-gray-500 col-span-full text-center">Database not ready.</p>';
+            if (dataSource.length === 0) return '<p class="text-gray-500 col-span-full text-center">No trade data for this period.</p>';
+            
+            let totalPL = 0;
+            const winningTradesPL = [], losingTradesPL = [];
+            let winningDurations = [], losingDurations = [], winningSizes = [], losingSizes = [];
+            let grossWinningPL = 0, grossLosingPL = 0;
+
+            dataSource.forEach(trade => {
+                const pl = calculatePL(trade);
+                totalPL += pl;
+                const size = parseFloat(trade.size);
+                const entry = parseFloat(trade.entry);
+                const exit = parseFloat(trade.exit);
+                const grossPL = trade.type === 'buy' ? (exit - entry) * size : (entry - exit) * size;
+                const duration = trade.exitTimestamp && trade.entryTimestamp ? trade.exitTimestamp.toMillis() - trade.entryTimestamp.toMillis() : 0;
+
+                if (pl > 0) {
+                    winningTradesPL.push(pl);
+                    winningSizes.push(size);
+                    grossWinningPL += grossPL;
+                    if (duration > 0) winningDurations.push(duration);
+                } else if (pl < 0) {
+                    losingTradesPL.push(pl);
+                    losingSizes.push(size);
+                    grossLosingPL += grossPL;
+                    if (duration > 0) losingDurations.push(duration);
+                }
+            });
+
+            const totalTrades = dataSource.length;
+            const winCount = winningTradesPL.length;
+            const lossCount = losingTradesPL.length;
+            const winRate = totalTrades > 0 ? (winCount / totalTrades) * 100 : 0;
+            const totalWinnings = winningTradesPL.reduce((s, p) => s + p, 0);
+            const totalLosses = losingTradesPL.reduce((s, p) => s + p, 0);
+            const avgWinner = winCount > 0 ? totalWinnings / winCount : 0;
+            const avgLoser = lossCount > 0 ? totalLosses / lossCount : 0;
+            const profitFactor = Math.abs(totalLosses) > 0 ? (totalWinnings / Math.abs(totalLosses)) : 0;
+            const avgWinningSize = winCount > 0 ? winningSizes.reduce((a, b) => a + b, 0) / winCount : 0;
+            const avgLosingSize = lossCount > 0 ? losingSizes.reduce((a, b) => a + b, 0) / lossCount : 0;
+            const avgWinningTime = winCount > 0 && winningDurations.length > 0 ? formatDuration(winningDurations.reduce((a, b) => a + b, 0) / winningDurations.length) : 'N/A';
+            const avgLosingTime = lossCount > 0 && losingDurations.length > 0 ? formatDuration(losingDurations.reduce((a, b) => a + b, 0) / losingDurations.length) : 'N/A';
+            const totalWinningShares = winningSizes.reduce((a, b) => a + b, 0);
+            const totalLosingShares = losingSizes.reduce((a, b) => a + b, 0);
+            const avgCentsGained = totalWinningShares > 0 ? (grossWinningPL / totalWinningShares) * 100 : 0;
+            const avgCentsLost = totalLosingShares > 0 ? (grossLosingPL / totalLosingShares) * 100 : 0;
+            
+            return createStatCard('Net P/L', `$${totalPL.toFixed(2)}`, totalPL >= 0 ? 'profit' : 'loss') +
+                   createStatCard('Win Rate', `${winRate.toFixed(1)}%`, 'text-white') +
+                   createStatCard('Profit Factor', profitFactor.toFixed(2), profitFactor >= 1 ? 'profit' : 'loss') +
+                   createStatCard('Total Trades', totalTrades, 'text-white') +
+                   createStatCard('Avg. Winner', `$${avgWinner.toFixed(2)}`, 'profit') +
+                   createStatCard('Avg. Loser', `$${avgLoser.toFixed(2)}`, 'loss') +
+                   createStatCard('Avg. Size (W)', `${avgWinningSize.toFixed(0)}`, 'profit') +
+                   createStatCard('Avg. Size (L)', `${avgLosingSize.toFixed(0)}`, 'loss') +
+                   createStatCard('Avg. Time (W)', avgWinningTime, 'profit') +
+                   createStatCard('Avg. Time (L)', avgLosingTime, 'loss') +
+                   createStatCard('Avg.
